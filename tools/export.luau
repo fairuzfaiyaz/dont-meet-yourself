@@ -1,6 +1,6 @@
 -- Dumps the built place as JSON for the picture preview.
 local fs, serde, roblox, process = require("@lune/fs"), require("@lune/serde"), require("@lune/roblox"), require("@lune/process")
-local g = roblox.deserializePlace(fs.readFile("builds/Dont Meet Yourself " .. (process.args[1] or "v2") .. ".rbxl"))
+local g = roblox.deserializePlace(fs.readFile("builds/Dont Meet Yourself " .. (process.args[1] or "v3") .. ".rbxl"))
 local out = { parts = {}, lights = {}, texts = {} }
 local function rgb(c) return { math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255) } end
 for _, d in g:GetService("Workspace"):GetDescendants() do

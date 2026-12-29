@@ -150,6 +150,85 @@ function Screen.danger(amount: number, text: string)
 	dangerText.Text = text
 end
 
+-- Curse cards: three big buttons, or keys 1 to 3.
+local cardRow = Instance.new("Frame")
+cardRow.AnchorPoint = Vector2.new(0.5, 0.5)
+cardRow.Position = UDim2.fromScale(0.5, 0.58)
+cardRow.Size = UDim2.fromScale(0.78, 0.42)
+cardRow.BackgroundTransparency = 1
+cardRow.Visible = false
+cardRow.ZIndex = 12
+cardRow.Parent = gui
+
+type CardButton = { button: TextButton, stroke: UIStroke, name: TextLabel, text: TextLabel, foot: TextLabel }
+local cardButtons: { CardButton } = {}
+Screen.onCard = nil :: ((number) -> ())?
+
+local function cardLabel(parent: Instance, y: number, height: number, font: string, size: number): TextLabel
+	local l = Instance.new("TextLabel")
+	l.Position = UDim2.fromScale(0.08, y)
+	l.Size = UDim2.fromScale(0.84, height)
+	l.BackgroundTransparency = 1
+	l.FontFace = Font.new(`rbxasset://fonts/families/{font}.json`)
+	l.TextColor3 = WHITE
+	l.TextScaled = true
+	l.TextWrapped = true
+	l.ZIndex = 13
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = size
+	limit.Parent = l
+	l.Parent = parent
+	return l
+end
+
+for i = 1, 3 do
+	local button = Instance.new("TextButton")
+	button.Text = ""
+	button.AutoButtonColor = true
+	button.Modal = true -- frees the mouse in first person
+	button.Position = UDim2.fromScale((i - 1) * 0.345, 0)
+	button.Size = UDim2.fromScale(0.31, 1)
+	button.BackgroundColor3 = Color3.fromRGB(22, 14, 30)
+	button.ZIndex = 12
+	button.Parent = cardRow
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0.05, 0)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Thickness = 3
+	stroke.Parent = button
+	cardButtons[i] = {
+		button = button,
+		stroke = stroke,
+		name = cardLabel(button, 0.08, 0.26, "Creepster", 46),
+		text = cardLabel(button, 0.38, 0.3, "SpecialElite", 24),
+		foot = cardLabel(button, 0.74, 0.18, "Inconsolata", 24),
+	}
+	button.Activated:Connect(function()
+		if Screen.onCard then
+			Screen.onCard(i)
+		end
+	end)
+end
+
+-- cards = nil hides them.
+function Screen.cards(cards: { any }?, votes: { number }, mine: number?)
+	cardRow.Visible = cards ~= nil
+	for i, c in cardButtons do
+		local card = cards and cards[i]
+		c.button.Visible = card ~= nil
+		if card then
+			local count = votes[i] or 0
+			c.name.Text = card.name
+			c.text.Text = card.text
+			c.foot.Text = `[{i}]  +{math.round(card.bonus * 100)}% pay` .. (if count > 0 then `  {count} vote{if count == 1 then "" else "s"}` else "")
+			c.stroke.Color = if mine == i then Color3.fromRGB(255, 210, 90) else Color3.fromRGB(150, 30, 50)
+			c.stroke.Thickness = if mine == i then 6 else 3
+		end
+	end
+end
+
 function Screen.tick()
 	if os.clock() > messageUntil then
 		big.Text, small.Text = "", ""

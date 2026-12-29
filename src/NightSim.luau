@@ -1,6 +1,8 @@
 --!strict
 -- The rules of the night. It knows nothing about Roblox parts or screens:
 -- the server script tells it where players are, and it says what happens.
+local Cards = require(script.Parent.Cards)
+local Nav = require(script.Parent.Nav)
 local Recording = require(script.Parent.Recording)
 
 export type Pose = { x: number, y: number, z: number, yaw: number }
@@ -32,6 +34,19 @@ export type Member = {
 	rescues: number,
 }
 export type Copy = { key: number, ownerId: number, ownerName: string, tape: number, data: buffer, length: number }
+-- A copy that can leave its route.
+export type Glitch = {
+	key: number,
+	mode: string, -- "Route", "WindUp" or "Chase"
+	timer: number,
+	target: number?,
+	x: number,
+	y: number,
+	z: number,
+	yaw: number,
+	think: number,
+	dist: { [number]: number },
+}
 
 local NightSim = {}
 NightSim.__index = NightSim
@@ -60,6 +75,12 @@ function NightSim.new(config: any, places: { any }, world: World, random: () -> 
 		totalQuota = 0,
 		sampleClock = 0,
 		solo = false,
+		card = nil :: Cards.Card?,
+		offered = {} :: { string },
+		votes = {} :: { [number]: number },
+		glitches = {} :: { [number]: Glitch },
+		grids = {} :: { [number]: Nav.Grid },
+		pay = 0,
 		won = false,
 	}
 	return setmetatable(self, NightSim)
@@ -84,6 +105,8 @@ function NightSim.phaseSeconds(self: Night): number
 		return c.TapeSeconds[self.tape]
 	elseif self.phase == "Rewind" then
 		return c.RewindSeconds
+	elseif self.phase == "Cards" then
+		return c.CardSeconds
 	elseif self.phase == "Results" then
 		return c.ResultSeconds
 	end
@@ -93,7 +116,9 @@ end
 function NightSim.sightRange(self: Night): number
 	local c = self.config
 	local base = c.SightRange[math.clamp(#self.members, 1, #c.SightRange)]
-	return (base + self.missed * c.SightRangeForMissedVideos) * self.map.SightScale
+	local card = self.card
+	local boost = if card and card.sight then card.sight else 1
+	return (base + self.missed * c.SightRangeForMissedVideos) * self.map.SightScale * boost
 end
 
 function NightSim.setPhase(self: Night, phase: string)
@@ -121,6 +146,7 @@ function NightSim.removePlayer(self: Night, id: number)
 			break
 		end
 	end
+	self.votes[id] = nil
 	for i, m in self.members do
 		if m.id == id then
 			table.remove(self.members, i)
@@ -130,7 +156,7 @@ function NightSim.removePlayer(self: Night, id: number)
 	if #self.waiting == 0 and #self.members == 0 then
 		self.copies = {}
 		self:setPhase("Waiting")
-	elseif #self.members == 0 and (self.phase == "Tape" or self.phase == "Rewind") then
+	elseif #self.members == 0 and (self.phase == "Tape" or self.phase == "Rewind" or self.phase == "Cards") then
 		self:setPhase("Lobby")
 	end
 end
@@ -167,7 +193,7 @@ function NightSim.pickSpawn(self: Night, used: { [number]: boolean }): number
 		if not used[i] then
 			local nearest = 40
 			for _, c in self.copies do
-				local p = Recording.at(c.data, self.config.SampleRate, 0)
+				local p = Recording.at(c.data, self.config.SampleRate, Recording.timeFor(0, c.length, self.card))
 				nearest = math.min(nearest, math.sqrt((p.x - s.x) ^ 2 + (p.z - s.z) ^ 2))
 			end
 			local score = nearest + self.random() * 12
@@ -222,6 +248,7 @@ function NightSim.startTape(self: Night, tape: number)
 		self.world.setFrozen(m.id, false)
 		self.world.place(m.id, spawnIndex)
 	end
+	self:pickGlitches()
 	self:setPhase("Tape")
 end
 
@@ -231,6 +258,8 @@ function NightSim.startRound(self: Night)
 	self.totalShelved = 0
 	self.totalQuota = 0
 	self.won = false
+	self.pay = 0
+	self.card = nil
 	self.placeIndex = math.clamp(self.world.choosePlace(self.lastPlace), 1, #self.places)
 	self.lastPlace = self.placeIndex
 	self.map = self.places[self.placeIndex]
@@ -238,6 +267,7 @@ function NightSim.startRound(self: Night)
 end
 
 function NightSim.finishTape(self: Night)
+	self.pay += self:payFor(self.config.PayPerTape)
 	self.missed = if self.quota > 0 then math.clamp(1 - self.shelved / self.quota, 0, 1) else 0
 	if self.tape >= #self.config.TapeSeconds then
 		self:finishRound(true)
@@ -282,6 +312,7 @@ function NightSim.finishRound(self: Night, won: boolean)
 		shelved = self.totalShelved,
 		quota = self.totalQuota,
 		rows = rows,
+		pay = self.pay,
 	})
 end
 
@@ -354,6 +385,7 @@ function NightSim.rescue(self: Night, rescuerId: number, targetId: number): bool
 		return false
 	end
 	rescuer.rescues += 1
+	self.pay += self:payFor(self.config.PayPerRescue)
 	self:free(target)
 	self.world.emit("Rescued", { id = targetId, name = target.name, by = rescuer.name })
 	return true
@@ -381,6 +413,7 @@ function NightSim.shelve(self: Night, id: number, genre: string): boolean
 	m.shelved += 1
 	self.shelved += 1
 	self.totalShelved += 1
+	self.pay += self:payFor(self.config.PayPerDelivery)
 	self.world.emit("Shelved", { id = id, genre = genre })
 	return true
 end
@@ -402,6 +435,143 @@ function NightSim.notices(self: Night, pose: Pose, x: number, z: number): boolea
 	return self.world.canSeeBetween(pose.x, pose.z, x, z)
 end
 
+function NightSim.payFor(self: Night, amount: number): number
+	return math.round(amount * (1 + (if self.card then self.card.bonus else 0)))
+end
+
+-- Curse cards ---------------------------------------------------------------
+
+function NightSim.offerCards(self: Night)
+	local pool = {}
+	for _, card in Cards.list do
+		if not self.card or card.id ~= self.card.id then
+			table.insert(pool, card.id)
+		end
+	end
+	self.offered = {}
+	for _ = 1, math.min(self.config.CardsOffered, #pool) do
+		local pick = math.min(#pool, 1 + math.floor(self.random() * #pool))
+		table.insert(self.offered, table.remove(pool, pick) :: string)
+	end
+	self.votes = {}
+	self:setPhase("Cards")
+end
+
+function NightSim.vote(self: Night, id: number, choice: number): boolean
+	if self.phase ~= "Cards" or not self:find(id) or not self.offered[choice] then
+		return false
+	end
+	self.votes[id] = choice
+	local everyone = true
+	for _, m in self.members do
+		if not self.votes[m.id] then
+			everyone = false
+		end
+	end
+	if everyone then
+		self.clock = math.max(self.clock, self.config.CardSeconds - 1.5)
+	end
+	self.world.emit("Voted", id)
+	return true
+end
+
+function NightSim.voteCounts(self: Night): { number }
+	local counts = {}
+	for i in self.offered do
+		counts[i] = 0
+	end
+	for _, choice in self.votes do
+		counts[choice] += 1
+	end
+	return counts
+end
+
+function NightSim.finishCards(self: Night)
+	local most, tied = -1, {}
+	for i, count in self:voteCounts() do
+		if count > most then
+			most, tied = count, { i }
+		elseif count == most then
+			table.insert(tied, i)
+		end
+	end
+	local pick = tied[math.min(#tied, 1 + math.floor(self.random() * #tied))]
+	self.card = Cards.get(self.offered[pick])
+end
+
+-- The glitching copy --------------------------------------------------------
+
+function NightSim.pickGlitches(self: Night)
+	self.glitches = {}
+	local wanted = if self.tape >= self.config.GlitchFromTape then 1 else 0
+	if self.card and self.card.glitches then
+		wanted += self.card.glitches
+	end
+	local pool = table.clone(self.copies)
+	for _ = 1, math.min(wanted, #pool) do
+		local copy = table.remove(pool, math.min(#pool, 1 + math.floor(self.random() * #pool))) :: Copy
+		self.glitches[copy.key] = {
+			key = copy.key, mode = "Route", timer = 0, target = nil,
+			x = 0, y = 0, z = 0, yaw = 0, think = 0, dist = {},
+		}
+	end
+end
+
+function NightSim.setGlitch(self: Night, g: Glitch, mode: string, seconds: number)
+	g.mode = mode
+	g.timer = seconds
+	self.world.emit("Glitch", { key = g.key, mode = mode, target = g.target })
+end
+
+function NightSim.stepGlitch(self: Night, g: Glitch, dt: number)
+	local c = self.config
+	g.timer = math.max(0, g.timer - dt)
+	if g.mode == "Route" then
+		return
+	end
+	local target = g.target and self:find(g.target)
+	local pose = target and self.world.getPose(target.id)
+	if not target or target.caught or not pose then
+		g.target = nil
+		self:setGlitch(g, "Route", c.GlitchRest)
+		return
+	end
+	if g.mode == "WindUp" then
+		g.yaw = math.atan2(-(pose.x - g.x), -(pose.z - g.z))
+		if g.timer <= 0 then
+			self:setGlitch(g, "Chase", c.GlitchChaseSeconds)
+		end
+		return
+	end
+	if g.timer <= 0 then
+		g.target = nil
+		self:setGlitch(g, "Route", c.GlitchRest)
+		return
+	end
+	local grid = self.grids[self.placeIndex]
+	if not grid then
+		grid = Nav.grid(self.map)
+		self.grids[self.placeIndex] = grid
+	end
+	g.think -= dt
+	if g.think <= 0 then
+		g.think = 0.25
+		g.dist = Nav.distances(grid, pose.x, pose.z)
+	end
+	local tx, tz = pose.x, pose.z
+	if math.sqrt((tx - g.x) ^ 2 + (tz - g.z) ^ 2) > c.TouchRange or not self.world.canSeeBetween(g.x, g.z, tx, tz) then
+		tx, tz = Nav.nextPoint(grid, g.dist, g.x, g.z)
+	end
+	local dx, dz = tx - g.x, tz - g.z
+	local distance = math.sqrt(dx * dx + dz * dz)
+	if distance > 0.05 then
+		local step = math.min(distance, c.GlitchSpeed * dt)
+		g.x += dx / distance * step
+		g.z += dz / distance * step
+		g.yaw = math.atan2(-dx, -dz)
+	end
+end
+
 function NightSim.stepTape(self: Night, dt: number)
 	local c = self.config
 	self.sampleClock += dt
@@ -411,10 +581,18 @@ function NightSim.stepTape(self: Night, dt: number)
 		takeSample += 1
 	end
 
-	local copyPoses = {}
+	local copyPoses: { any } = {}
 	local hunting = self.clock >= c.SafeSeconds
 	for i, copy in self.copies do
-		copyPoses[i] = Recording.at(copy.data, c.SampleRate, Recording.wrap(self.clock, copy.length))
+		copyPoses[i] = Recording.at(copy.data, c.SampleRate, Recording.timeFor(self.clock, copy.length, self.card))
+		local g = self.glitches[copy.key]
+		if g then
+			self:stepGlitch(g, dt)
+			if g.mode ~= "Route" then
+				-- Off its route, it only catches people it can touch.
+				copyPoses[i] = { x = g.x, y = g.y, z = g.z, yaw = g.yaw, frozen = g.mode == "WindUp", speed = 0, chasing = true } :: any
+			end
+		end
 	end
 
 	for _, m in self.members do
@@ -433,7 +611,8 @@ function NightSim.stepTape(self: Night, dt: number)
 			local seenBy: number? = nil
 			if hunting and self.clock >= m.safeUntil then
 				for i, p in copyPoses do
-					if not p.frozen and self:notices(p, pose.x, pose.z) then
+					local near = not p.chasing or math.sqrt((p.x - pose.x) ^ 2 + (p.z - pose.z) ^ 2) <= c.TouchRange
+					if not p.frozen and near and self:notices(p, pose.x, pose.z) then
 						seenBy = self.copies[i].key
 						break
 					end
@@ -442,6 +621,18 @@ function NightSim.stepTape(self: Night, dt: number)
 			if seenBy then
 				m.seenBy = seenBy
 				m.exposure += dt / c.NoticeSeconds
+				local g = self.glitches[seenBy]
+				if g and g.mode == "Route" and g.timer <= 0 and m.exposure >= c.GlitchSpots then
+					for i, copy in self.copies do
+						if copy.key == seenBy then
+							g.x, g.y, g.z, g.yaw = copyPoses[i].x, copyPoses[i].y, copyPoses[i].z, copyPoses[i].yaw
+						end
+					end
+					g.target = m.id
+					g.think = 0
+					m.exposure = 0
+					self:setGlitch(g, "WindUp", c.GlitchWindUp)
+				end
 			else
 				m.exposure = math.max(0, m.exposure - dt)
 			end
@@ -484,6 +675,9 @@ function NightSim.step(self: Night, dt: number)
 		if self.phase == "Lobby" then
 			self:startRound()
 		elseif self.phase == "Rewind" then
+			self:offerCards()
+		elseif self.phase == "Cards" then
+			self:finishCards()
 			self:startTape(self.tape + 1)
 		elseif self.phase == "Results" then
 			self:backToLobby()

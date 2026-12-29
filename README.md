@@ -16,7 +16,9 @@ A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, cop
 2. Carry each glowing item to the place with the same name.
 3. When the tape ends, the night rewinds and your copies appear.
 4. Stay out of their sight. If a friend gets stuck in static, hold the button to rescue them.
-5. Survive all three tapes.
+5. Between tapes, pick a curse card. Harder curses pay more.
+6. On the last tape one copy glitches. If it sees you, it leaves its route and chases you.
+7. Survive all three tapes.
 
 ## What's in here
 
@@ -34,7 +36,8 @@ The game file is made from `src` and `tools`. Changes you make inside Roblox Stu
 These steps need [Lune](https://github.com/lune-org/lune). Run them from this folder.
 
 ```
-lune run tools/build v2     # makes builds/Dont Meet Yourself v2.rbxl
+lune run tools/build v3     # makes builds/Dont Meet Yourself v3.rbxl
 lune run tools/verify       # checks that the file opens and its scripts compile
 lune run tools/test 1 1     # simulated rounds: random seed, then place (1 store, 2 hotel)
+                            # add a group size (1, 2 or 4) to test only that
 ```

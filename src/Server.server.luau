@@ -160,6 +160,10 @@ local function snapshot(): any
 	for _, m in night.members do
 		table.insert(members, { id = m.id, name = m.name, caught = m.caught, carrying = m.carrying })
 	end
+	local glitching = {}
+	for key in night.glitches do
+		table.insert(glitching, key)
+	end
 	local carts = {}
 	for i in night.map.Carts do
 		carts[i] = night.carts[i] == true
@@ -169,6 +173,11 @@ local function snapshot(): any
 		place = night.placeIndex,
 		nextPlace = nextPlace,
 		votes = votes,
+		card = if night.card then night.card.id else nil,
+		offered = night.offered,
+		glitching = glitching,
+		cardVotes = night:voteCounts(),
+		pay = night.pay,
 		tape = night.tape,
 		startedAt = workspace:GetServerTimeNow() - night.clock,
 		seconds = night:phaseSeconds(),
@@ -251,13 +260,36 @@ local greeted: { [Player]: boolean } = {}
 Players.PlayerRemoving:Connect(function(player)
 	greeted[player] = nil
 end)
-remote.OnServerEvent:Connect(function(player, message)
-	if message == "Ready" and not greeted[player] then
+remote.OnServerEvent:Connect(function(player, message, choice)
+	if message == "Card" and typeof(choice) == "number" then
+		night:vote(player.UserId, choice)
+	elseif message == "Ready" and not greeted[player] then
 		greeted[player] = true
 		remote:FireClient(player, "Copies", night.copies)
 		remote:FireClient(player, "State", snapshot())
 	end
 end)
+
+-- The HEAVY HANDS card slows you while you carry something.
+local function setWalkSpeeds()
+	for _, m in night.members do
+		local player = Players:GetPlayerByUserId(m.id)
+		local humanoid = player and player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			local slow = night.card and night.card.slowCarry
+			humanoid.WalkSpeed = if slow and m.carrying then slow else 16
+		end
+	end
+end
+
+-- Tells everyone where a copy is while it's off its route.
+local function sendGlitches()
+	for key, g in night.glitches do
+		if g.mode ~= "Route" and night.phase == "Tape" then
+			remote:FireAllClients("GlitchAt", { key = key, x = g.x, y = g.y, z = g.z, yaw = g.yaw, t = night.clock })
+		end
+	end
+end
 
 local sinceMeters, sinceState = 0, 0
 RunService.Heartbeat:Connect(function(dt)
@@ -266,11 +298,13 @@ RunService.Heartbeat:Connect(function(dt)
 	if stateChanged or sinceState > 2 then
 		stateChanged = false
 		sinceState = 0
+		setWalkSpeeds()
 		remote:FireAllClients("State", snapshot())
 	end
 	sinceMeters += dt
 	if sinceMeters >= 0.1 then
 		sinceMeters = 0
+		sendGlitches()
 		if night.phase == "Lobby" then
 			countVotes(night.lastPlace)
 		end

@@ -7,7 +7,7 @@ local kit = require("./kit")
 local Map = load("MapData")
 local Enum, Color3 = roblox.Enum, roblox.Color3
 local make = kit.make
-local VERSION = process.args[1] or "v2"
+local VERSION = process.args[1] or "v3"
 
 local game = roblox.Instance.new("DataModel")
 local workspace = game:GetService("Workspace")
@@ -37,7 +37,7 @@ local function source(name) return (fs.readFile("src/" .. name .. ".luau")) end
 local storage = game:GetService("ReplicatedStorage")
 make("RemoteEvent", storage, { Name = "Night" })
 local shared = make("Folder", storage, { Name = "Shared" })
-for _, name in { "Config", "MapData", "Recording", "NightSim", "Rigs", "Screen", "Mood" } do
+for _, name in { "Config", "Cards", "Nav", "MapData", "Recording", "NightSim", "Rigs", "Screen", "Mood" } do
 	make("ModuleScript", shared, { Name = name, Source = source(name) })
 end
 make("Script", game:GetService("ServerScriptService"), { Name = "Server", Source = source("Server.server") })

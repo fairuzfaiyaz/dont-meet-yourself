@@ -101,6 +101,7 @@ end
 for _, c in Map.Carts do near(c, 9) end
 for _, s in Map.Stations do near(s, 9) end
 
+local cardsSeen = {}
 local function round(players, careful, leaver)
 	local pos, frozen, events, bots = {}, {}, {}, {}
 	local night
@@ -111,7 +112,7 @@ local function round(players, careful, leaver)
 		setFrozen = function(id, f) frozen[id] = f end,
 		sendHome = function(id) pos[id] = nil end,
 		choosePlace = function() return PLACE end,
-		emit = function(e, d) events[e] = (events[e] or 0) + 1 if e == "Results" then events.last = d end if e=="Caught" and not d.copyKey then events.static=(events.static or 0)+1 end end,
+		emit = function(e, d) events[e] = (events[e] or 0) + 1 if e == "Results" then events.last = d end if e == "Glitch" and d.mode == "Chase" then events.chases = (events.chases or 0) + 1 end if e == "Caught" and d.copyKey and night.glitches[d.copyKey] and night.glitches[d.copyKey].mode == "Chase" then events.grabbed = (events.grabbed or 0) + 1 end if e=="Caught" and not d.copyKey then events.static=(events.static or 0)+1 end end,
 	}
 	night = Sim.new(Config, Maps.Places, world, math.random)
 	for i = 1, players do night:addPlayer(i, "P" .. i) end
@@ -120,17 +121,28 @@ local function round(players, careful, leaver)
 		night:step(dt)
 		time += dt
 		assert(time < 400, "round never ended")
-		if leaver and time > 70 and night:find(1) then night:removePlayer(1) if #night.members == 0 then return nil, nil, night end end
+		if leaver and time > 80 and night:find(1) then night:removePlayer(1) if #night.members == 0 then return nil, nil, night end end
+		if night.phase == "Cards" and night.clock > 2 then
+			assert(#night.offered == 3)
+			for _, m in night.members do if not night.votes[m.id] then assert(night:vote(m.id, math.random(1, 3))) end end
+		end
+		if night.phase == "Tape" and night.card then cardsSeen[night.card.id] = true end
 		if night.phase == "Tape" then
 			local poses = {}
 			for i, c in night.copies do
 				poses[i] = {}
-				for k, ahead in { 0, 0.5, 1 } do poses[i][k] = Rec.at(c.data, 10, Rec.wrap(night.clock + ahead, c.length)) end
+				local g = night.glitches[c.key]
+				if g and g.mode ~= "Route" then
+					assert(not blocked(g.x, g.z, 0.4), "glitch inside furniture")
+					poses[i][1] = { x = g.x, z = g.z, yaw = g.yaw, chase = true }
+					continue
+				end
+				for k, ahead in { 0, 0.5, 1 } do poses[i][k] = Rec.at(c.data, 10, Rec.timeFor(night.clock + ahead, c.length, night.card)) end
 			end
 			local function danger(x, z)
 				if not careful then return 0 end
 				local cost = 0
-				for _, ps in poses do for _, p in ps do if not p.frozen and night:notices(p, x, z) then cost += 15 end end end
+				for _, ps in poses do for _, p in ps do if p.chase then local d = math.sqrt((p.x-x)^2+(p.z-z)^2) if d < 12 then cost += (12 - d) * 3 end elseif not p.frozen and night:notices(p, x, z) then cost += 15 end end end
 				return cost
 			end
 			for _, m in night.members do
@@ -177,14 +189,16 @@ local function round(players, careful, leaver)
 	return events, time, night
 end
 
+local only = tonumber(process.args[3]) -- optional: just this group size
 for _, set in { { 1, true }, { 1, false }, { 2, true }, { 4, true }, { 4, false } } do
-	local wins, n, caught, rescued, shelved, quota, t, static = 0, 3, 0, 0, 0, 0, 0, 0
+	if only and set[1] ~= only then continue end
+	local wins, n, caught, rescued, shelved, quota, t, static, chases, grabbed, pay = 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0
 	for _ = 1, n do
 		local e, time = round(set[1], set[2])
 		if e.last.won then wins += 1 end
-		caught += e.Caught or 0 rescued += e.Rescued or 0 shelved += e.last.shelved quota += e.last.quota t += time static += e.static or 0
+		caught += e.Caught or 0 rescued += e.Rescued or 0 shelved += e.last.shelved quota += e.last.quota t += time static += e.static or 0 chases += e.chases or 0 grabbed += e.grabbed or 0 pay += e.last.pay
 	end
-	print(string.format("place %d seed %d players %d careful %s: won %d/%d caught %.1f (static %.1f) rescued %.1f shelved %.1f/%.1f time %.0fs", PLACE, seed, set[1], tostring(set[2]), wins, n, caught / n, static / n, rescued / n, shelved / n, quota / n, t / n))
+	print(string.format("place %d seed %d players %d careful %s: won %d/%d caught %.1f (static %.1f) rescued %.1f shelved %.1f/%.1f time %.0fs chases %.1f (caught %.1f) pay %.0f", PLACE, seed, set[1], tostring(set[2]), wins, n, caught / n, static / n, rescued / n, shelved / n, quota / n, t / n, chases / n, grabbed / n, pay / n))
 end
 local _, _, n1 = round(2, true, true)
 assert(n1 and not n1:find(1))
@@ -194,4 +208,5 @@ assert(n2.phase == "Waiting" and #n2.copies == 0)
 local _, _, n3 = round(1, true)
 for _ = 1, 20 * 12 do n3:step(0.05) end
 assert(n3.phase == "Lobby" and #n3.copies == 0 and #n3.waiting == 1)
+local names = {} for id in cardsSeen do table.insert(names, id) end print("cards seen: " .. table.concat(names, " "))
 print("seed " .. seed .. " all checks passed")
