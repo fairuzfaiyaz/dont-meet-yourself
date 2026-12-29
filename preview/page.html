@@ -1,0 +1,23 @@
+<body style="margin:0;background:#000"><script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+import * as T from 'three';
+const S=await (await fetch('scene.json')).json();
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(1000,600);document.body.append(r.domElement);r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.25;
+const M=cf=>new T.Matrix4().set(cf[3],cf[4],cf[5],cf[0],cf[6],cf[7],cf[8],cf[1],cf[9],cf[10],cf[11],cf[2],0,0,0,1);
+const col=c=>new T.Color().setRGB(c[0]/255,c[1]/255,c[2]/255,T.SRGBColorSpace);
+const scene=new T.Scene();const box=new T.BoxGeometry(1,1,1),cyl=new T.CylinderGeometry(.5,.5,1,20).rotateZ(Math.PI/2),ball=new T.SphereGeometry(.5,16,12);
+const groups={};for(const p of S.parts){const k=[p.k,p.c,p.m=='Neon',p.t].join();(groups[k]??=[]).push(p)}
+for(const g of Object.values(groups)){const p=g[0];const mat=p.m=='Neon'?new T.MeshBasicMaterial({color:col(p.c)}):new T.MeshStandardMaterial({color:col(p.c),roughness:p.m=='Metal'?.45:.85,metalness:p.m=='Metal'?.3:0});if(p.t>0){mat.transparent=true;mat.opacity=1-p.t;mat.depthWrite=false}
+const m=new T.InstancedMesh(p.k=='Cylinder'?cyl:p.k=='Ball'?ball:box,mat,g.length);g.forEach((q,i)=>m.setMatrixAt(i,M(q.cf).multiply(new T.Matrix4().makeScale(...q.s))));m.frustumCulled=false;scene.add(m)}
+const F={Front:[0,0,-1],Back:[0,0,1],Left:[-1,0,0],Right:[1,0,0],Top:[0,1,0],Bottom:[0,-1,0]};
+for(const t of S.texts){const side=t.face=='Front'||t.face=='Back';const w=side?t.s[0]:t.s[2],h=t.s[1],d=side?t.s[2]:t.s[0];const c=document.createElement('canvas');c.width=Math.min(1024,w*70);c.height=c.width*h/w;const x=c.getContext('2d');x.fillStyle=`rgb(${t.bg})`;x.fillRect(0,0,c.width,c.height);
+for(const q of [].concat(t.items.length?t.items:[])){const X=q.x*c.width,Y=q.y*c.height,W=q.w*c.width,H=q.h*c.height;if(q.bt<1){x.globalAlpha=1-q.bt;x.fillStyle=`rgb(${q.bg})`;x.beginPath();x.roundRect(X,Y,W,H,Math.min(W,H)*Math.min(.5,q.round));x.fill();x.globalAlpha=1}
+if(q.text){x.fillStyle=`rgb(${q.tc})`;x.textAlign='center';x.textBaseline='middle';let fs=H,L;for(;fs>6;fs*=.93){x.font=`bold ${fs}px sans-serif`;L=[];for(const para of q.text.split('\n')){let l='';for(const word of para.split(' ')){if(x.measureText(l+' '+word).width>W&&l){L.push(l);l=word}else l=l?l+' '+word:word}L.push(l)}if(L.length*fs*1.15<=H&&L.every(l=>x.measureText(l).width<=W))break}L.forEach((l,i)=>x.fillText(l,X+W/2,Y+H/2+(i-(L.length-1)/2)*fs*1.15))}}
+const tx=new T.CanvasTexture(c);tx.colorSpace=T.SRGBColorSpace;const m=new T.Mesh(new T.PlaneGeometry(w,h),t.glow?new T.MeshBasicMaterial({map:tx}):new T.MeshStandardMaterial({map:tx}));const n=new T.Vector3(...F[t.face]);m.position.copy(n.clone().multiplyScalar(d/2+.02));m.lookAt(n.clone().multiplyScalar(d/2+1));const o=new T.Group();o.applyMatrix4(M(t.cf));o.add(m);scene.add(o)}
+scene.add(new T.AmbientLight(new T.Color(.18,.165,.235),2.6));scene.fog=new T.FogExp2(0x0b0a14,.011);
+const cam=new T.PerspectiveCamera(70,1000/600,.1,400);let L=[];
+window.shot=(e,a,fov)=>{for(const l of L)scene.remove(l);L=[];cam.fov=fov||70;cam.updateProjectionMatrix();cam.position.set(...e);cam.lookAt(...a);
+const mid=new T.Vector3(...e).lerp(new T.Vector3(...a),.5);const near=S.lights.map(l=>({l,d:mid.distanceTo(new T.Vector3(...l.p))-l.r})).sort((a,b)=>a.d-b.d).slice(0,22);
+for(const{l}of near){let q;if(l.k=='SpotLight'){q=new T.SpotLight(col(l.c),l.b*5,l.r,l.a/2*Math.PI/180,.6,.9);const n=new T.Vector3(...F[l.f]).transformDirection(M(l.cf));q.target.position.set(...l.p).add(n);scene.add(q.target);L.push(q.target)}else q=new T.PointLight(col(l.c),l.b*5,l.r,.9);q.position.set(...l.p);scene.add(q);L.push(q)}
+const fl=new T.SpotLight(0xffeed0,14,45,.42,.7,.7);fl.position.set(...e);fl.target.position.set(...a);scene.add(fl,fl.target);L.push(fl,fl.target);r.render(scene,cam)};window.ready=1;
+</script>

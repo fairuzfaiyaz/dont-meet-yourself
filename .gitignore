@@ -1,0 +1,5 @@
+node_modules/
+preview/scene.json
+preview/out_*.png
+*.rbxl.lock
+*.rbxlx.lock
