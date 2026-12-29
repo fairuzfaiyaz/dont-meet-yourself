@@ -11,6 +11,11 @@ export type Rig = {
 	walk: AnimationTrack?,
 	idle: AnimationTrack?,
 	walking: boolean?,
+	glow: Highlight?,
+	sign: TextLabel?,
+	hiss: Sound?,
+	color: Color3?,
+	twitch: number?,
 }
 
 local Rigs = {}
@@ -170,6 +175,7 @@ function Rigs.make(userId: number, labelText: string, color: Color3, hunter: boo
 		glow.OutlineTransparency = 0.2
 		glow.DepthMode = Enum.HighlightDepthMode.Occluded
 		glow.Parent = model
+		rig.glow, rig.color = glow, color
 
 		-- The red light shows where this copy is looking.
 		local light = Instance.new("SpotLight")
@@ -212,6 +218,7 @@ function Rigs.make(userId: number, labelText: string, color: Color3, hunter: boo
 		thin.Parent = hiss
 		hiss.Parent = root
 		hiss:Play()
+		rig.hiss = hiss
 
 		local sign = Instance.new("BillboardGui")
 		sign.Size = UDim2.fromScale(7, 1.2)
@@ -228,13 +235,14 @@ function Rigs.make(userId: number, labelText: string, color: Color3, hunter: boo
 		text.TextStrokeTransparency = 0.3
 		text.Text = labelText
 		text.Parent = sign
+		rig.sign = text
 	end
 	return rig
 end
 
 function Rigs.pose(rig: Rig, pose: Recording.Pose, awake: boolean, sight: number)
 	local place = CFrame.new(pose.x, pose.y, pose.z) * CFrame.Angles(0, pose.yaw, 0)
-	if rig.light and math.random() < 0.03 then
+	if rig.light and math.random() < (rig.twitch or 0.03) then
 		-- A bad-tape twitch. Only the picture jumps, not where it can see.
 		place *= CFrame.new((math.random() - 0.5) * 0.8, 0, 0)
 	end
@@ -262,6 +270,38 @@ function Rigs.pose(rig: Rig, pose: Recording.Pose, awake: boolean, sight: number
 	if rig.light then
 		rig.light.Enabled = awake and not pose.frozen
 		rig.light.Range = sight
+	end
+end
+
+-- The SILENT FILM card.
+function Rigs.quiet(rig: Rig, quiet: boolean)
+	if rig.steps then
+		rig.steps.Volume = if quiet then 0 else 0.9
+	end
+	if rig.hiss then
+		rig.hiss.Volume = if quiet then 0 else 0.8
+	end
+end
+
+-- Shows whether a copy is ordinary (nil), glitching on its route, or after someone.
+function Rigs.glitch(rig: Rig, mode: string?, labelText: string)
+	local color = rig.color or Color3.new(1, 1, 1)
+	local chasing = mode == "WindUp" or mode == "Chase"
+	if mode then
+		color = if chasing then Color3.fromRGB(255, 30, 40) else Color3.new(1, 1, 1)
+	end
+	rig.twitch = if chasing then 0.4 elseif mode then 0.15 else 0.03
+	if rig.glow then
+		rig.glow.FillColor, rig.glow.OutlineColor = color, color
+		rig.glow.FillTransparency = if chasing then 0.4 else 0.8
+		rig.glow.DepthMode = if chasing then Enum.HighlightDepthMode.AlwaysOnTop else Enum.HighlightDepthMode.Occluded
+	end
+	if rig.sign then
+		rig.sign.TextColor3 = color
+		rig.sign.Text = if chasing then "RUN" elseif mode then "??? · GLITCHING" else labelText
+	end
+	if rig.hiss then
+		rig.hiss.PlaybackSpeed = if chasing then 3.4 else 2.2
 	end
 end
 

@@ -9,8 +9,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Cards = require(Shared:WaitForChild("Cards"))
 local Config = require(Shared:WaitForChild("Config"))
 local MapData = require(Shared:WaitForChild("MapData"))
 local Recording = require(Shared:WaitForChild("Recording"))
@@ -28,6 +30,11 @@ type State = {
 	place: number,
 	nextPlace: number,
 	votes: { number },
+	card: string?,
+	offered: { string },
+	cardVotes: { number },
+	glitching: { number },
+	pay: number,
 	tape: number,
 	startedAt: number,
 	seconds: number,
@@ -78,6 +85,11 @@ local function me(): Member?
 	end
 	return nil
 end
+
+-- Copies that have left their route: where they were at each moment.
+type Spot = { t: number, x: number, y: number, z: number, yaw: number }
+local glitchMode: { [number]: string } = {}
+local glitchTrail: { [number]: { Spot } } = {}
 
 local function clearCopies()
 	for key, c in copies do
@@ -131,8 +143,32 @@ local function endReplay()
 	end
 end
 
-local function hunterPose(info: Copy, t: number)
-	return Recording.at(info.data, Config.SampleRate, Recording.wrap(t, info.length))
+local function hunterPose(info: Copy, t: number): any
+	local trail = glitchTrail[info.key]
+	if trail then
+		for i = #trail, 1, -1 do
+			local a, b = trail[i], trail[i + 1]
+			if a.t <= t then
+				if not b and t - a.t > 0.4 then
+					break -- it's back on its route
+				end
+				local mix = if b then math.clamp((t - a.t) / math.max(0.01, b.t - a.t), 0, 1) else 0
+				local x = if b then a.x + (b.x - a.x) * mix else a.x
+				local z = if b then a.z + (b.z - a.z) * mix else a.z
+				if b and b.t - a.t > 0.4 then
+					break -- a gap between two chases
+				end
+				local speed = if b then math.sqrt((b.x - a.x) ^ 2 + (b.z - a.z) ^ 2) / math.max(0.01, b.t - a.t) else 0
+				return { x = x, y = a.y, z = z, yaw = a.yaw, frozen = false, speed = speed }
+			end
+		end
+	end
+	local card = if state and state.phase ~= "Rewind" then Cards.get(state.card) else nil
+	local pose = Recording.at(info.data, Config.SampleRate, Recording.timeFor(t, info.length, card))
+	if card and card.speed then
+		pose.speed *= card.speed
+	end
+	return pose
 end
 
 local function victimPose(t: number): any
@@ -331,6 +367,7 @@ end
 -- Messages from the server --------------------------------------------------
 
 local phaseKey = ""
+local myCard: number? = nil
 
 local function onPhase(s: State)
 	local key = `{s.phase}{s.tape}`
@@ -338,6 +375,17 @@ local function onPhase(s: State)
 		return
 	end
 	phaseKey = key
+	if s.phase ~= "Results" then
+		glitchMode, glitchTrail = {}, {}
+	end
+	local card = if s.phase == "Tape" then Cards.get(s.card) else nil
+	Mood.dark(card ~= nil and card.dark == true)
+	for _, c in copies do
+		Rigs.quiet(c.rig, card ~= nil and card.silent == true)
+		local bad = s.phase == "Tape" and table.find(s.glitching, c.info.key) ~= nil
+		Rigs.glitch(c.rig, if bad then "Route" else nil, `{c.info.ownerName} · TAPE {c.info.tape}`)
+	end
+	myCard = nil
 	if s.phase ~= "Results" then -- let the last "caught by" replay finish
 		endReplay()
 		history = {}
@@ -350,7 +398,10 @@ local function onPhase(s: State)
 		elseif s.tape == 2 then
 			Screen.message("THAT'S YOU FROM TAPE 1", "It walks exactly where you walked. Don't let it see you.", 6)
 		else
-			Screen.message(`TAPE {s.tape}`, "Even more of you now. Survive until morning.", 5)
+			Screen.message(`TAPE {s.tape}`, "One of your copies is glitching. If it screams, RUN.", 6)
+		end
+		if card then
+			Screen.toast(`CURSE: {card.name}. {card.text}`)
 		end
 		ping:Play()
 	elseif s.phase == "Rewind" then
@@ -405,11 +456,31 @@ local function onEvent(event: string, data: any)
 		end
 		Screen.toast(if data.by then `{data.by} rescued {data.name}` else `{data.name} broke free`)
 		ping:Play()
+	elseif event == "Glitch" then
+		local c = copies[data.key]
+		glitchMode[data.key] = data.mode
+		if c then
+			Rigs.glitch(c.rig, data.mode, "")
+		end
+		if data.mode == "WindUp" then
+			low:Play()
+			if data.target == player.UserId then
+				Screen.message("IT LEFT THE TAPE", "RUN!", 2)
+			end
+		end
+	elseif event == "GlitchAt" then
+		local trail = glitchTrail[data.key] or {}
+		glitchTrail[data.key] = trail
+		table.insert(trail, data)
+		if #trail > 80 then
+			table.remove(trail, 1)
+		end
 	elseif event == "Results" then
 		local lines = {}
 		for _, row in data.rows do
 			table.insert(lines, `{row.name}: {row.shelved} delivered, caught {row.caught}x, {row.rescues} rescues`)
 		end
+		table.insert(lines, 1, `TONIGHT'S PAY: ${data.pay}`)
 		local title = if data.won then "YOU SURVIVED THE NIGHT" else `THE NIGHT KEEPS YOU (TAPE {data.tape})`
 		local wait = if replay then 4.5 else 0
 		task.delay(wait, function()
@@ -451,7 +522,9 @@ RunService.RenderStepped:Connect(function()
 			at = Config.TapeSeconds[math.max(1, s.tape)]
 		end
 		local awake = s.phase == "Tape" and t >= Config.SafeSeconds
-		local pose = hunterPose(c.info, at)
+		-- Chasing copies are drawn a moment late, so their movement stays smooth.
+		local lag = if s.phase == "Tape" and glitchMode[c.info.key] and glitchMode[c.info.key] ~= "Route" then 0.2 else 0
+		local pose = hunterPose(c.info, at - lag)
 		if replay and replay.info.key == c.info.key then
 			pose.y -= 200 -- out of shot: the replay shows its own version of this copy
 		end
@@ -476,6 +549,7 @@ RunService.RenderStepped:Connect(function()
 	Screen.lowTime(s.phase == "Tape" and left < 10)
 	if s.phase == "Tape" then
 		local job = `{here().words.job}: {s.shelved} of {s.quota}`
+		job ..= `   Pay: ${s.pay}`
 		if not mine then
 			job = "You join at the start of the next tape"
 		elseif s.shelved < s.quota and s.tape < #Config.TapeSeconds then
@@ -487,9 +561,19 @@ RunService.RenderStepped:Connect(function()
 		local count = s.votes[s.nextPlace] or 0
 		local why = if count > 0 then `{count} vote{if count == 1 then "" else "s"}` else "stand on a mat to choose"
 		Screen.header(`TONIGHT: {tonight.title}`, clockText(left), `{tonight.blurb} ({why})`)
+	elseif s.phase == "Cards" then
+		Screen.header("PICK A CURSE", clockText(left), "Harder curses pay more. The most votes wins.")
 	else
 		Screen.header("", "", "")
 	end
+	local shown = nil
+	if s.phase == "Cards" and mine then
+		shown = {}
+		for i, id in s.offered do
+			shown[i] = Cards.get(id)
+		end
+	end
+	Screen.cards(shown, s.cardVotes, myCard)
 
 	-- Danger: red edges and a heartbeat.
 	local exposure = (player:GetAttribute("Exposure") :: number?) or 0
@@ -508,7 +592,9 @@ RunService.RenderStepped:Connect(function()
 
 	-- Static and colour.
 	local strength = 0
-	if s.phase == "Rewind" then
+	if s.phase == "Cards" then
+		strength = 0.3
+	elseif s.phase == "Rewind" then
 		strength = 0.25 + 0.6 * math.clamp((t - s.seconds + 1.2) / 1.2, 0, 1)
 	elseif s.phase == "Tape" and mine and mine.caught and not replay then
 		strength = 0.35
@@ -520,6 +606,24 @@ RunService.RenderStepped:Connect(function()
 	Screen.static(strength)
 	colors.Saturation = if s.phase == "Rewind" or replay then -0.8 else -0.1
 	colors.Contrast = if replay then 0.25 else 0.05
+end)
+
+local function pickCard(choice: number)
+	if state and state.phase == "Cards" and state.offered[choice] then
+		myCard = choice
+		remote:FireServer("Card", choice)
+		ping:Play()
+	end
+end
+Screen.onCard = pickCard
+UserInputService.InputBegan:Connect(function(input, used)
+	if not used then
+		local keys = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3 }
+		local choice = keys[input.KeyCode]
+		if choice then
+			pickCard(choice)
+		end
+	end
 end)
 
 remote.OnClientEvent:Connect(onEvent)

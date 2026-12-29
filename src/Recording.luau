@@ -40,6 +40,15 @@ function Recording.wrap(t: number, length: number): number
 	return if p > length then 2 * length - p else p
 end
 
+-- Where in its recording a copy is, `clock` seconds into a tape.
+function Recording.timeFor(clock: number, length: number, card: any): number
+	local t = clock * (if card and card.speed then card.speed else 1)
+	if card and card.reversed then
+		t += length
+	end
+	return Recording.wrap(t, length)
+end
+
 function Recording.at(b: buffer, rate: number, t: number): Pose
 	local n = Recording.count(b)
 	local f = math.clamp(t * rate, 0, math.max(0, n - 1))

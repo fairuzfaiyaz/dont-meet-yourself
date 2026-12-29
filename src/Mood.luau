@@ -70,6 +70,27 @@ function Mood.enter(name: string)
 	drone.Volume = look.drone
 end
 
+-- The LIGHTS OUT card: every lamp in the place dies. Glowing signs stay lit.
+local isDark = false
+function Mood.dark(dark: boolean)
+	if dark == isDark then
+		return
+	end
+	isDark = dark
+	local places = workspace:FindFirstChild("Places")
+	if places then
+		for _, place in places:GetChildren() do
+			for _, d in place:GetDescendants() do
+				if d:IsA("Light") and not d:FindFirstAncestor("Carts") then
+					d.Enabled = not dark
+				end
+			end
+		end
+	end
+	local look = LOOKS[current] or LOOKS.Store
+	Lighting.Ambient = if dark then look.ambient:Lerp(Color3.new(0, 0, 0), 0.7) else look.ambient
+end
+
 -- A heavy shutter closes as the shift begins.
 function Mood.gate()
 	shutter:Play()
