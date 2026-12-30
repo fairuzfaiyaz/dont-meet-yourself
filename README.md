@@ -4,6 +4,8 @@
 
 A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, copies of you repeat exactly what you just did. **If one sees you, you're caught.**
 
+### [▶ Play it on Roblox](https://www.roblox.com/games/112290659732176/Dont-Meet-Yourself)
+
 ## Pictures
 
 <img src="marketing/icon.png" alt="Game icon: half you, half your red-eyed copy" width="256">
@@ -14,7 +16,9 @@ A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, cop
 
 The first three pictures on this page are launch art, not screenshots. The last one is a rough preview of the rooms.
 
-## Play it
+## Open it in Roblox Studio
+
+Use this if you want to look inside the game or change it.
 
 1. Download the newest file in [`builds`](builds).
 2. Double-click it to open it in Roblox Studio.
