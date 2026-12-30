@@ -4,7 +4,15 @@
 
 A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, copies of you repeat exactly what you just did. **If one sees you, you're caught.**
 
+## Pictures
+
+<img src="marketing/icon.png" alt="Game icon: half you, half your red-eyed copy" width="256">
+
+![Launch art: three copies in the hotel hallway](marketing/thumbnail-2-hotel.png)
+
 ![Rough preview of the rooms. The lighting looks different in Roblox.](docs/preview-v2.png)
+
+The first three pictures on this page are launch art, not screenshots. The last one is a rough preview of the rooms.
 
 ## Play it
 
