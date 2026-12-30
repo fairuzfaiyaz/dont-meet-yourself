@@ -1,0 +1,20 @@
+A co-op horror game for 1 to 4 players. Work the night shift, survive the rewind, and hide from copies of yourself that repeat every step you took.
+
+📼 THE NIGHT REWINDS
+Your shift has three tapes. Each time one ends, the night starts over, and copies of you walk the exact route you just walked. If one sees you, you're caught.
+
+👁️ YOU MAKE THE MONSTERS
+Every shortcut you take now is a path you'll have to dodge later. No two nights play the same, because you decide where the danger walks.
+
+🤝 STICK TOGETHER
+Friend stuck in static? Rescue them. But remember, their copies are hunting you too.
+
+🃏 PICK A CURSE
+Lights out? Silent copies? Your own route in reverse? Choose a curse card between tapes. Harder curses pay more.
+
+⚠️ ONE COPY IS GLITCHING
+On the last tape, one copy can leave its route and chase you.
+
+Choose your shift: shelve tapes at Midnight Video, or carry luggage through the Hollow Hotel.
+
+Remember where you walk.
