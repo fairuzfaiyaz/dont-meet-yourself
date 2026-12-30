@@ -1,5 +1,7 @@
 # Don't Meet Yourself
 
+![Launch art for Don't Meet Yourself](marketing/thumbnail-1-video-store.png)
+
 A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, copies of you repeat exactly what you just did. **If one sees you, you're caught.**
 
 ![Rough preview of the rooms. The lighting looks different in Roblox.](docs/preview-v2.png)
@@ -27,6 +29,7 @@ A co-op Roblox horror game for 1 to 4 players. Every time the night rewinds, cop
 | `builds` | Finished game files, one per version |
 | `src` | The game's code. Start with `Config.luau`, which has the numbers for speed, time and difficulty |
 | `tools` | Scripts that build the rooms, pack the game file and test it with simulated players |
+| `marketing` | The icon, thumbnails, game description and portfolio text |
 | `preview` | Draws rough pictures of the rooms without Roblox |
 
 The game file is made from `src` and `tools`. Changes you make inside Roblox Studio don't come back here by themselves.
